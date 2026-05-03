@@ -17,9 +17,8 @@
  */
 import { pipeline, env } from "@xenova/transformers";
 
-env.allowLocalModels = true;   // usa /public/models/ si existe (dev local)
-env.allowRemoteModels = true;  // descarga de HuggingFace CDN si no hay modelo local (Vercel)
-env.localModelPath = "/models/";
+env.allowLocalModels = false;
+env.allowRemoteModels = true;
 
 /** @type {import('@xenova/transformers').FeatureExtractionPipeline|null} */
 let extractor = null;
