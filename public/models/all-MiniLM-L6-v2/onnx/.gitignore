@@ -1,0 +1,3 @@
+# Exclude all ONNX variants except the quantized one used by the app
+*.onnx
+!model_quantized.onnx

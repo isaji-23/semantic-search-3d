@@ -4,4 +4,4 @@ dist/
 .DS_Store
 .vite/
 *.local
-public/models/
+# model files tracked selectively via public/models/all-MiniLM-L6-v2/onnx/.gitignore
