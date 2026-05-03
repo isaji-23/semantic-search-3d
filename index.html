@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Semantic Search 3D</title>
+  <style>
+    /* ── Reset ──────────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Tipografía y base ──────────────────────────────────────────────── */
+    body {
+      background: #0a0a0f;
+      color: #e0e0e0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 14px;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* ── Overlay de carga ───────────────────────────────────────────────── */
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: #0a0a0f;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+    }
+
+    .loading-logo {
+      font-size: 2.4rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #fff;
+    }
+
+    .loading-logo span {
+      background: linear-gradient(135deg, #4ECDC4, #45B7D1, #9370DB);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .loading-subtitle {
+      font-size: 0.85rem;
+      color: rgba(255,255,255,0.4);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .progress-container {
+      width: 280px;
+      height: 3px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    #progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #4ECDC4, #45B7D1, #9370DB);
+      border-radius: 2px;
+    }
+
+    #progress-label {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.78rem;
+      color: rgba(255,255,255,0.35);
+      min-width: 280px;
+      text-align: center;
+    }
+
+    /* ── Layout principal ───────────────────────────────────────────────── */
+    /* La escena ocupa todo el viewport; los paneles flotan encima */
+    #app {
+      position: relative;
+      width: 100%;
+      height: 100dvh;
+    }
+
+    /* ── Escena 3D ──────────────────────────────────────────────────────── */
+    #scene-container {
+      position: absolute;
+      inset: 0;
+    }
+
+    #scene-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Mensaje cuando hay < 4 frases */
+    #scene-message {
+      display: none;
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 7px 16px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 20px;
+      font-size: 0.8rem;
+      color: rgba(255,255,255,0.4);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* ── Paneles flotantes ──────────────────────────────────────────────── */
+    .panel {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 280px;
+      background: rgba(8, 8, 18, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    #left-panel {
+      left: 0;
+      border-right: 1px solid rgba(255,255,255,0.07);
+    }
+
+    #right-panel {
+      right: 0;
+      border-left: 1px solid rgba(255,255,255,0.07);
+    }
+
+    /* ── Cabecera del panel ─────────────────────────────────────────────── */
+    .panel-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .panel-title {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: rgba(255,255,255,0.4);
+    }
+
+    .panel-count {
+      font-family: monospace;
+      font-size: 0.72rem;
+      color: rgba(255,255,255,0.25);
+      background: rgba(255,255,255,0.06);
+      border-radius: 10px;
+      padding: 2px 7px;
+    }
+
+    .panel-toggle {
+      display: none;
+      background: none;
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.5);
+      cursor: pointer;
+      font-size: 0.9rem;
+      line-height: 1;
+      padding: 4px 8px;
+      border-radius: 4px;
+      transition: background 0.15s;
+    }
+    .panel-toggle:hover { background: rgba(255,255,255,0.08); }
+
+    #toggle-all-btn { margin-left: auto; }
+
+    /* ── Contenido del panel (lista con scroll) ─────────────────────────── */
+    .panel-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Scrollbar minimalista */
+    .panel-content::-webkit-scrollbar { width: 3px; }
+    .panel-content::-webkit-scrollbar-track { background: transparent; }
+    .panel-content::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.12);
+      border-radius: 2px;
+    }
+
+    /* ── Lista de frases ────────────────────────────────────────────────── */
+    .phrase-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px 10px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 7px;
+      transition: background 0.15s;
+      cursor: pointer;
+    }
+    .phrase-item:hover { background: rgba(255,255,255,0.07); }
+
+    .phrase-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      margin-top: 3px;
+    }
+
+    .phrase-text {
+      flex: 1;
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: rgba(255,255,255,0.82);
+      word-break: break-word;
+    }
+
+    .toggle-btn {
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.35);
+      cursor: pointer;
+      font-size: 0.75rem;
+      line-height: 1;
+      padding: 1px 4px;
+      border-radius: 4px;
+      transition: color 0.15s, background 0.15s;
+      flex-shrink: 0;
+    }
+    .toggle-btn:hover { color: #4ECDC4; background: rgba(78,205,196,0.1); }
+
+    .phrase-item.disabled { opacity: 0.38; }
+    .phrase-item.disabled .phrase-dot { filter: grayscale(1); }
+
+    .delete-btn {
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.2);
+      cursor: pointer;
+      font-size: 1rem;
+      line-height: 1;
+      padding: 1px 4px;
+      border-radius: 4px;
+      transition: color 0.15s, background 0.15s;
+      flex-shrink: 0;
+    }
+    .delete-btn:hover { color: #FF6B6B; background: rgba(255,107,107,0.12); }
+
+    /* ── Selector de método de reducción ───────────────────────────────── */
+    #method-controls {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: flex;
+      gap: 1px;
+      background: rgba(8, 8, 18, 0.75);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 20px;
+      padding: 3px;
+      backdrop-filter: blur(10px);
+    }
+    .method-btn {
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.35);
+      cursor: pointer;
+      font-size: 0.72rem;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 0.06em;
+      padding: 4px 16px;
+      border-radius: 16px;
+      transition: background 0.15s, color 0.15s;
+      user-select: none;
+    }
+    .method-btn.active { background: rgba(78,205,196,0.15); color: #4ECDC4; }
+    .method-btn:not(.active):hover { color: rgba(255,255,255,0.6); }
+
+    /* ── Controles de grid ──────────────────────────────────────────────── */
+    #grid-controls {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: flex;
+      gap: 4px;
+    }
+    .grid-plane-btn {
+      background: rgba(8, 8, 18, 0.75);
+      border: 1px solid rgba(255,255,255,0.1);
+      color: rgba(255,255,255,0.35);
+      cursor: pointer;
+      font-size: 0.72rem;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 0.05em;
+      padding: 5px 11px;
+      border-radius: 20px;
+      backdrop-filter: blur(10px);
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+      user-select: none;
+    }
+    .grid-plane-btn:hover { color: rgba(255,255,255,0.7); border-color: rgba(255,255,255,0.2); }
+    .grid-plane-btn.active { color: #4ECDC4; border-color: rgba(78,205,196,0.4); background: rgba(78,205,196,0.08); }
+
+    /* ── Sección de añadir frase ────────────────────────────────────────── */
+    .add-section {
+      padding: 10px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .add-section input,
+    .search-section input {
+      width: 100%;
+      padding: 9px 11px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 7px;
+      color: #e0e0e0;
+      font-size: 0.85rem;
+      outline: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .add-section input:focus,
+    .search-section input:focus {
+      border-color: rgba(78, 205, 196, 0.5);
+      background: rgba(255,255,255,0.08);
+    }
+    .add-section input::placeholder,
+    .search-section input::placeholder {
+      color: rgba(255,255,255,0.25);
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 9px 12px;
+      background: linear-gradient(135deg, #4ECDC4 0%, #45B7D1 100%);
+      color: #07070f;
+      border: none;
+      border-radius: 7px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: 0.02em;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn-primary:hover:not(:disabled) { opacity: 0.88; transform: translateY(-1px); }
+    .btn-primary:active:not(:disabled) { transform: translateY(0); }
+    .btn-primary:disabled { opacity: 0.3; cursor: not-allowed; transform: none; }
+
+    /* ── Panel de búsqueda (derecha) ────────────────────────────────────── */
+    .search-section {
+      padding: 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    /* ── Resultados ─────────────────────────────────────────────────────── */
+    .result-item {
+      padding: 9px 10px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 7px;
+    }
+
+    .result-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      margin-bottom: 7px;
+    }
+
+    .result-rank {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.72rem;
+      color: rgba(255,255,255,0.25);
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+
+    .result-text {
+      flex: 1;
+      font-size: 0.82rem;
+      line-height: 1.4;
+      color: rgba(255,255,255,0.82);
+      word-break: break-word;
+    }
+
+    .result-score {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.78rem;
+      color: #4ECDC4;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .result-bar-bg {
+      height: 3px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .result-bar {
+      height: 100%;
+      width: 0%;
+      border-radius: 2px;
+    }
+
+    /* ── Tooltip ────────────────────────────────────────────────────────── */
+    #tooltip {
+      display: none;
+      position: fixed;
+      z-index: 500;
+      background: rgba(8, 8, 20, 0.96);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 0.82rem;
+      color: #e8e8e8;
+      pointer-events: none;
+      max-width: 210px;
+      line-height: 1.4;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+    }
+
+    /* ── Toast de error ─────────────────────────────────────────────────── */
+    #toast {
+      display: none;
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 600;
+      background: rgba(255, 107, 107, 0.92);
+      color: #fff;
+      padding: 9px 20px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+      white-space: nowrap;
+    }
+
+    /* ── Responsive: móvil ──────────────────────────────────────────────── */
+    @media (max-width: 768px) {
+      /* En móvil los paneles van en la parte inferior */
+      .panel {
+        top: auto;
+        width: 100%;
+        max-height: 55vh;
+        border-right: none;
+        border-left: none;
+        border-top: 1px solid rgba(255,255,255,0.08);
+      }
+
+      #left-panel { bottom: 0; }
+
+      /* En móvil solo se muestra un panel a la vez */
+      #right-panel {
+        bottom: 0;
+        display: none;
+      }
+
+      .panel-toggle { display: block; }
+
+      /* Panel colapsado: solo muestra el header */
+      .panel.collapsed .panel-content,
+      .panel.collapsed .add-section,
+      .panel.collapsed .search-section { display: none; }
+      .panel.collapsed { max-height: 48px; }
+
+      /* Botón para cambiar entre paneles */
+      #panel-switcher {
+        display: flex;
+      }
+    }
+
+    @media (min-width: 769px) {
+      #panel-switcher { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ── Overlay de carga ──────────────────────────────────────────────── -->
+  <div id="loading-overlay">
+    <div class="loading-logo">Semantic <span>Search 3D</span></div>
+    <div class="loading-subtitle">Cargando modelo de embeddings</div>
+    <div class="progress-container">
+      <div id="progress-bar"></div>
+    </div>
+    <div id="progress-label">Iniciando Transformers.js...</div>
+  </div>
+
+  <!-- ── Aplicación principal ─────────────────────────────────────────── -->
+  <div id="app">
+
+    <!-- Escena Three.js (fondo completo) -->
+    <div id="scene-container">
+      <canvas id="scene-canvas"></canvas>
+      <div id="scene-message">Añade al menos 4 frases para la visualización 3D</div>
+      <div id="method-controls">
+        <button id="method-umap" class="method-btn active">UMAP</button>
+        <button id="method-pca" class="method-btn">PCA</button>
+      </div>
+
+      <div id="grid-controls">
+        <button id="grid-btn-xz" class="grid-plane-btn">XZ</button>
+        <button id="grid-btn-xy" class="grid-plane-btn">XY</button>
+        <button id="grid-btn-yz" class="grid-plane-btn">YZ</button>
+      </div>
+    </div>
+
+    <!-- Panel izquierdo: lista de frases -->
+    <div id="left-panel" class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Frases</span>
+        <span class="panel-count" id="phrase-count">0</span>
+        <button id="toggle-all-btn" class="toggle-btn" title="Seleccionar todas">○</button>
+        <button class="panel-toggle" title="Colapsar">−</button>
+      </div>
+      <div class="panel-content" id="phrase-list">
+        <!-- Las frases se renderizan aquí dinámicamente -->
+      </div>
+      <div class="add-section">
+        <input
+          type="text"
+          id="add-input"
+          placeholder="Escribe una frase nueva..."
+          maxlength="200"
+          disabled
+        />
+        <button class="btn-primary" id="add-btn" disabled>+ Añadir frase</button>
+      </div>
+    </div>
+
+    <!-- Panel derecho: buscador semántico -->
+    <div id="right-panel" class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Búsqueda semántica</span>
+        <button class="panel-toggle" title="Colapsar">−</button>
+      </div>
+      <div class="search-section">
+        <input
+          type="text"
+          id="search-input"
+          placeholder="Escribe cualquier frase..."
+          maxlength="300"
+          disabled
+        />
+        <button class="btn-primary" id="search-btn" disabled>Buscar</button>
+      </div>
+      <div class="panel-content" id="results-list">
+        <!-- Los resultados se renderizan aquí dinámicamente -->
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Tooltip de hover sobre esferas -->
+  <div id="tooltip"></div>
+
+  <!-- Toast de notificaciones de error -->
+  <div id="toast"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
