@@ -17,9 +17,8 @@
  */
 import { pipeline, env } from "@xenova/transformers";
 
-env.allowLocalModels = true;
-env.allowRemoteModels = false;
-
+env.allowLocalModels = true;   // usa /public/models/ si existe (dev local)
+env.allowRemoteModels = true;  // descarga de HuggingFace CDN si no hay modelo local (Vercel)
 env.localModelPath = "/models/";
 
 /** @type {import('@xenova/transformers').FeatureExtractionPipeline|null} */
@@ -27,7 +26,7 @@ let extractor = null;
 
 export async function loadModel(onProgress) {
   // El nombre aquí debe coincidir con el nombre de la carpeta en /public/models/
-  extractor = await pipeline("feature-extraction", "all-MiniLM-L6-v2", {
+  extractor = await pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2", {
     progress_callback: onProgress,
     // Forzamos a que busque la versión cuantizada para que pese menos
     quantized: true,
